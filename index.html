@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flappy Robin — Christmas Edition</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:20px 12px;background:#102b38;color:#fff;font-family:system-ui,sans-serif;display:flex;justify-content:center}
+.game{width:min(100%,520px);display:flex;flex-direction:column;align-items:center;gap:12px}
+.stats{display:flex;gap:10px;width:100%}.stat{flex:1;text-align:center;padding:9px;background:#183d49;border:1px solid #47715e;border-radius:10px}.stat strong{display:block;font-size:25px}.stat small{letter-spacing:1px;color:#d9e9df}
+.stage{width:100%;overflow:hidden;border:2px solid #38734d;border-radius:15px;touch-action:manipulation}canvas{display:block;width:100%;height:auto;touch-action:manipulation}
+.controls{display:flex;gap:9px;flex-wrap:wrap;justify-content:center}button{border:1px solid #50b875;border-radius:10px;padding:11px 21px;background:#21854a;color:white;font-size:15px;font-weight:750;cursor:pointer}button.secondary{background:#183d49;border-color:#648276}button:active{transform:scale(.97)}.help{font-size:12px;color:#d4e0df;text-align:center}
+</style>
+</head>
+<body>
+<main class="game">
+ <div class="stats">
+  <div class="stat"><small>🎄 SCORE</small><strong id="score">0</strong></div>
+  <div class="stat"><small>🏆 BEST</small><strong id="best">0</strong></div>
+ </div>
+ <div class="stage"><canvas id="game" width="480" height="600" aria-label="Flappy Robin Christmas game"></canvas></div>
+ <div class="controls">
+  <button id="start">▶ Start game</button>
+  <button class="secondary" id="pause">Ⅱ Pause</button>
+  <button class="secondary" id="restart">↻ Restart</button>
+ </div>
+ <div class="help">SPACE / ↑ / CLICK / TAP to flap · Avoid the Christmas pipes!</div>
+</main>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const scoreText=document.getElementById('score'),bestText=document.getElementById('best');
+const startButton=document.getElementById('start'),pauseButton=document.getElementById('pause');
+const W=480,H=600,ground=545;
+let bird,pipes,flakes,score,best=0,state='ready',spawn=0,last=0,raf;
+try{best=+(localStorage.getItem('flappyRobinBest')||0)}catch(e){}
+bestText.textContent=best;
+const random=(a,b)=>a+Math.random()*(b-a);
+
+function reset(){
+ bird={x:112,y:270,vy:0,rotation:0,wing:0};
+ pipes=[];score=0;spawn=0;state='ready';scoreText.textContent=0;
+ flakes=Array.from({length:90},()=>({x:random(0,W),y:random(0,H),r:random(1,3),speed:random(20,75)}));
+ startButton.textContent='▶ Start game';pauseButton.textContent='Ⅱ Pause';
+ draw();
+}
+function begin(){state='playing';bird.vy=-390;last=performance.now();startButton.textContent='▶ Playing'}
+function flap(){
+ if(state==='over'){reset();begin();return}
+ if(state==='ready'){begin();return}
+ if(state==='paused'){resume();return}
+ if(state==='playing')bird.vy=-390;
+}
+function resume(){state='playing';last=performance.now();pauseButton.textContent='Ⅱ Pause'}
+function pause(){
+ if(state==='playing'){state='paused';pauseButton.textContent='▶ Resume'}
+ else if(state==='paused')resume();
+ draw();
+}
+function gameOver(){if(state!=='playing')return;state='over';startButton.textContent='↻ Play again'}
+function addPipe(){
+ const gap=Math.max(138,166-score*.6),top=random(65,ground-gap-65);
+ pipes.push({x:W+12,top,bottom:top+gap,passed:false});
+}
+function update(dt){
+ for(const f of flakes){f.y+=f.speed*dt;f.x+=Math.sin(f.y*.02)*dt*10;if(f.y>H){f.y=-4;f.x=random(0,W)}}
+ if(state!=='playing')return;
+ spawn+=dt;bird.vy+=1200*dt;bird.y+=bird.vy*dt;bird.rotation=Math.max(-.45,Math.min(1,bird.vy/500));bird.wing+=dt*17;
+ if(spawn>1.48){spawn=0;addPipe()}
+ const speed=178+Math.min(score*3,75);
+ for(const p of pipes){
+  p.x-=speed*dt;
+  if(!p.passed&&p.x+76<bird.x){p.passed=true;score++;scoreText.textContent=score;if(score>best){best=score;bestText.textContent=best;try{localStorage.setItem('flappyRobinBest',best)}catch(e){}}}
+  const r=13;
+  if(bird.x+r>p.x-4&&bird.x-r<p.x+76&&(bird.y-r<p.top||bird.y+r>p.bottom))gameOver();
+ }
+ pipes=pipes.filter(p=>p.x>-90);
+ if(bird.y<8||bird.y+15>ground)gameOver();
+}
+function drawPipe(p,topPipe){
+ const x=p.x,y=topPipe?0:p.bottom,h=topPipe?p.top:ground-p.bottom;
+ ctx.fillStyle='#13763b';ctx.fillRect(x,y,72,h);
+ ctx.fillStyle='#39b958';ctx.fillRect(x+8,y,13,h);
+ ctx.fillStyle='#075c31';ctx.fillRect(x+61,y,11,h);
+ const capY=topPipe?h-22:y;
+ ctx.fillStyle='#13763b';ctx.fillRect(x-5,capY,82,24);
+ ctx.fillStyle='#f8fbf5';ctx.fillRect(x-5,capY,82,8);
+ ctx.fillStyle='#c8edf5';ctx.fillRect(x+4,capY+5,14,4);
+ ctx.strokeStyle='#07532d';ctx.lineWidth=2;ctx.strokeRect(x-5,capY,82,24);
+ // Decorative wire and coloured bulbs
+ for(let yy=y+45;yy<y+h-18;yy+=68){
+  ctx.strokeStyle='#172e24';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x+5,yy);ctx.quadraticCurveTo(x+36,yy+20,x+68,yy);ctx.stroke();
+  ['#ffd84b','#f34c4c','#55e0ae'].forEach((colour,i)=>{ctx.fillStyle=colour;ctx.beginPath();ctx.arc(x+12+i*26,yy+Math.sin(i*1.5)*10,5,0,Math.PI*2);ctx.fill()});
+ }
+}
+function drawRobin(){
+ const bob=Math.sin(bird.wing)*2.5;
+ ctx.save();ctx.translate(bird.x,bird.y+bob);ctx.rotate(bird.rotation);
+ // tail feathers
+ ctx.fillStyle='#75452c';ctx.beginPath();ctx.moveTo(-15,3);ctx.lineTo(-31,-5);ctx.lineTo(-27,10);ctx.lineTo(-12,12);ctx.closePath();ctx.fill();
+ // rounded brown body
+ ctx.fillStyle='#98603a';ctx.beginPath();ctx.ellipse(0,0,22,18,0,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#603a27';ctx.lineWidth=1.5;ctx.stroke();
+ // unmistakable orange-red robin breast
+ ctx.fillStyle='#e6533d';ctx.beginPath();ctx.ellipse(8,5,12,13,-.18,0,Math.PI*2);ctx.fill();
+ // animated wing
+ ctx.save();ctx.translate(-5,1);ctx.rotate(Math.sin(bird.wing)*.48);
+ ctx.fillStyle='#bd8250';ctx.beginPath();ctx.ellipse(-2,1,13,8,-.2,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#70462e';ctx.stroke();
+ ctx.restore();
+ // little feather markings
+ ctx.strokeStyle='#70462e';ctx.lineWidth=1.2;
+ ctx.beginPath();ctx.moveTo(-13,0);ctx.lineTo(-5,3);ctx.moveTo(-13,5);ctx.lineTo(-6,7);ctx.stroke();
+ // white eye and dark pupil
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(12,-8,5,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#171717';ctx.beginPath();ctx.arc(13,-8,2.4,0,Math.PI*2);ctx.fill();
+ // yellow beak
+ ctx.fillStyle='#f4b52e';ctx.beginPath();ctx.moveTo(19,-2);ctx.lineTo(32,2);ctx.lineTo(19,7);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#a56c20';ctx.stroke();
+ // red Santa hat, white brim and pom-pom
+ ctx.fillStyle='#d92f3c';ctx.beginPath();ctx.moveTo(-13,-12);ctx.lineTo(4,-32);ctx.lineTo(20,-12);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(3,-13,18,4.5,0,0,Math.PI*2);ctx.fill();
+ ctx.beginPath();ctx.arc(5,-33,5,0,Math.PI*2);ctx.fill();
+ // feet
+ ctx.strokeStyle='#e8a13b';ctx.lineWidth=2;ctx.beginPath();
+ ctx.moveTo(-3,15);ctx.lineTo(-4,20);ctx.lineTo(-9,20);
+ ctx.moveTo(7,15);ctx.lineTo(7,20);ctx.lineTo(12,20);ctx.stroke();
+ ctx.restore();
+}
+function draw(){
+ const sky=ctx.createLinearGradient(0,0,0,ground);sky.addColorStop(0,'#103c68');sky.addColorStop(1,'#5a9bc1');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // moon
+ ctx.fillStyle='#f9f1d1';ctx.beginPath();ctx.arc(385,105,43,0,Math.PI*2);ctx.fill();
+ // stars
+ ctx.fillStyle='#fff1be';for(let i=0;i<25;i++){ctx.fillRect((i*83+27)%W,(i*57+19)%350,3,3)}
+ // distant fir trees
+ for(let i=0;i<9;i++){let x=i*65-10;ctx.fillStyle=i%2?'#164f55':'#1b5e5a';for(let j=0;j<3;j++){ctx.beginPath();ctx.moveTo(x-35+j*5,490-j*55);ctx.lineTo(x,405-j*55);ctx.lineTo(x+35-j*5,490-j*55);ctx.fill()}}
+ // snowy hills
+ ctx.fillStyle='#c8e3ed';ctx.beginPath();ctx.moveTo(0,500);ctx.quadraticCurveTo(130,435,240,505);ctx.quadraticCurveTo(355,430,480,490);ctx.lineTo(480,545);ctx.lineTo(0,545);ctx.fill();
+ // falling snow
+ ctx.fillStyle='rgba(255,255,255,.9)';for(const f of flakes){ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill()}
+ for(const p of pipes){drawPipe(p,true);drawPipe(p,false)}
+ // snow floor
+ ctx.fillStyle='#f8fbff';ctx.fillRect(0,ground,W,55);ctx.fillStyle='#d1e9f0';ctx.fillRect(0,ground,W,5);ctx.fillStyle='#3c784e';ctx.fillRect(0,595,W,5);
+ // holly
+ ctx.fillStyle='#187d40';ctx.beginPath();ctx.ellipse(30,565,13,7,-.6,0,Math.PI*2);ctx.ellipse(49,562,13,7,.5,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#d9363b';for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(39+i*5,568,4,0,Math.PI*2);ctx.fill()}
+ drawRobin();
+ if(state!=='playing'){
+  ctx.fillStyle='rgba(5,25,38,.76)';ctx.fillRect(38,205,404,130);ctx.strokeStyle='#e8d69c';ctx.lineWidth=2;ctx.strokeRect(38,205,404,130);
+  ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 29px system-ui';
+  ctx.fillText(state==='ready'?'🎄 FLAPPY ROBIN':state==='over'?'GAME OVER':'PAUSED',240,253);
+  ctx.font='bold 17px system-ui';ctx.fillStyle='#f8e7b1';
+  ctx.fillText(state==='ready'?'Tap or press SPACE to fly':state==='over'?'Score: '+score+'   Best: '+best:'Press resume to continue',240,291);
+  if(state==='over'){ctx.font='14px system-ui';ctx.fillStyle='#fff';ctx.fillText('Press Start game to try again',240,315)}
+  ctx.textAlign='left';
+ }
+}
+function loop(t){if(!document.body.contains(canvas)){cancelAnimationFrame(raf);return}const dt=Math.min((t-last)/1000||0,.035);last=t;update(dt);draw();raf=requestAnimationFrame(loop)}
+canvas.addEventListener('pointerdown',e=>{e.preventDefault();flap()});
+startButton.addEventListener('click',()=>{if(state==='over')reset();if(state==='ready'||state==='over')begin();else if(state==='paused')resume()});
+pauseButton.addEventListener('click',pause);
+document.getElementById('restart').addEventListener('click',()=>{reset();begin()});
+window.addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='ArrowUp'){e.preventDefault();if(!e.repeat)flap()}if(e.code==='Escape')pause()});
+reset();last=performance.now();raf=requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
